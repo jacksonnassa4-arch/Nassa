@@ -1,0 +1,524 @@
+{
+  "entities": {
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Marker document granting Super Admin privileges to a verified Firebase UID",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "User": {
+      "title": "Mtumiaji",
+      "description": "Operational user role and multi-tenant scope profile (non-PII)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["SUPER_ADMIN", "COMPANY_ADMIN", "BRANCH_ADMIN", "STAFF"] },
+        "companyId": { "type": "string", "maxLength": 128 },
+        "companyName": { "type": "string", "maxLength": 160 },
+        "branchIds": { "type": "array" },
+        "canSeeAllBranches": { "type": "boolean" },
+        "permissions": { "type": "array" },
+        "isActive": { "type": "boolean" },
+        "inviteId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "username", "fullName", "role", "companyId", "branchIds", "canSeeAllBranches", "permissions", "isActive", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "Taarifa Binafsi za Mtumiaji",
+      "description": "Isolated PII (email and phone) readable only by owner or authorized admin",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "phone", "createdAt", "updatedAt"]
+    },
+    "StaffInvite": {
+      "title": "Mwaliko wa Mtumishi",
+      "description": "Pre-authorized staff or company admin invitation bound to a Google email",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "username": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "role": { "type": "string", "enum": ["COMPANY_ADMIN", "BRANCH_ADMIN", "STAFF"] },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyName": { "type": "string", "maxLength": 160 },
+        "branchIds": { "type": "array" },
+        "canSeeAllBranches": { "type": "boolean" },
+        "permissions": { "type": "array" },
+        "isActive": { "type": "boolean" },
+        "claimedUid": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "email", "username", "fullName", "phone", "role", "companyId", "branchIds", "canSeeAllBranches", "permissions", "isActive", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Company": {
+      "title": "Kampuni",
+      "description": "Microfinance company tenant",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "registrationNumber": { "type": "string", "maxLength": 64 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "email": { "type": "string", "maxLength": 160 },
+        "address": { "type": "string", "maxLength": 250 },
+        "region": { "type": "string", "maxLength": 80 },
+        "district": { "type": "string", "maxLength": 80 },
+        "adminUsername": { "type": "string", "maxLength": 64 },
+        "adminName": { "type": "string", "maxLength": 120 },
+        "adminPhone": { "type": "string", "maxLength": 30 },
+        "adminEmail": { "type": "string", "maxLength": 160 },
+        "unitsBalance": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "unitsBalance", "isActive", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Branch": {
+      "title": "Tawi",
+      "description": "Company branch with isolated customers, loans, settings, and unit balance",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyName": { "type": "string", "maxLength": 160 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "region": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "district": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "minLoan": { "type": "number" },
+        "maxLoan": { "type": "number" },
+        "vatPercentage": { "type": "number" },
+        "unitsBalance": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "collateralRequired": { "type": "boolean" },
+        "guarantorRequired": { "type": "boolean" },
+        "paymentMethods": { "type": "array" },
+        "paymentDetails": { "type": "object" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "companyId", "name", "region", "district", "minLoan", "maxLoan", "vatPercentage", "unitsBalance", "isActive", "collateralRequired", "guarantorRequired", "paymentMethods", "paymentDetails", "createdBy", "createdAt", "updatedAt"]
+    },
+    "LoanProduct": {
+      "title": "Bidhaa ya Mkopo",
+      "description": "Company loan product rules and interest schedule",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "minAmount": { "type": "number" },
+        "maxAmount": { "type": "number" },
+        "interestCalculation": { "type": "string", "enum": ["FLAT", "REDUCING_BALANCE"] },
+        "interestRate": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "repaymentFrequency": { "type": "string", "maxLength": 32 },
+        "processingFeePercentage": { "type": "number" },
+        "penaltyPerDay": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "companyId", "name", "minAmount", "maxAmount", "interestCalculation", "interestRate", "durationDays", "repaymentFrequency", "processingFeePercentage", "penaltyPerDay", "isActive", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Customer": {
+      "title": "Mteja",
+      "description": "Registered customer strictly bound to one company and branch",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchName": { "type": "string", "maxLength": 120 },
+        "firstName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "middleName": { "type": "string", "maxLength": 80 },
+        "lastName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "nickname": { "type": "string", "maxLength": 80 },
+        "phone": { "type": "string", "minLength": 7, "maxLength": 25 },
+        "hasWhatsapp": { "type": "boolean" },
+        "street": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "houseNumber": { "type": "string", "maxLength": 40 },
+        "occupation": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "gender": { "type": "string", "enum": ["ME", "KE"] },
+        "loanOfficerId": { "type": "string", "maxLength": 128 },
+        "loanOfficerName": { "type": "string", "maxLength": 120 },
+        "photoUrl": { "type": "string", "maxLength": 16384 },
+        "status": { "type": "string", "enum": ["MPYA", "PITISHWA", "MALIZA"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "companyId", "branchId", "firstName", "lastName", "phone", "hasWhatsapp", "street", "occupation", "gender", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Collateral": {
+      "title": "Dhamana",
+      "description": "Customer collateral item",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 500 },
+        "estimatedValue": { "type": "number" },
+        "photoUrl": { "type": "string", "maxLength": 16384 },
+        "recordedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "customerId", "companyId", "branchId", "name", "estimatedValue", "recordedBy", "createdAt"]
+    },
+    "Guarantor": {
+      "title": "Mdhamini",
+      "description": "Customer guarantor record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 7, "maxLength": 25 },
+        "hasWhatsapp": { "type": "boolean" },
+        "street": { "type": "string", "maxLength": 120 },
+        "district": { "type": "string", "maxLength": 80 },
+        "occupation": { "type": "string", "maxLength": 120 },
+        "relationship": { "type": "string", "maxLength": 80 },
+        "photoUrl": { "type": "string", "maxLength": 16384 },
+        "recordedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "customerId", "companyId", "branchId", "fullName", "phone", "hasWhatsapp", "recordedBy", "createdAt"]
+    },
+    "Loan": {
+      "title": "Mkopo",
+      "description": "Disbursed loan contract",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referenceNo": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productName": { "type": "string", "maxLength": 120 },
+        "principal": { "type": "number" },
+        "interestRate": { "type": "number" },
+        "interestCalculation": { "type": "string", "enum": ["FLAT", "REDUCING_BALANCE"] },
+        "interestAmount": { "type": "number" },
+        "processingFee": { "type": "number" },
+        "totalPayable": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "remainingBalance": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "startDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "dueDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "approvedBy": { "type": "string", "maxLength": 128 },
+        "loanOfficerId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["ACTIVE", "PAID", "OVERDUE", "REJECTED", "CANCELLED"] },
+        "repaymentSchedule": { "type": "array" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "referenceNo", "customerId", "companyId", "branchId", "productId", "principal", "interestRate", "interestCalculation", "interestAmount", "processingFee", "totalPayable", "paidAmount", "remainingBalance", "durationDays", "startDate", "dueDate", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Repayment": {
+      "title": "Rejesho",
+      "description": "Loan repayment or fine receipt record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "receiptNo": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "loanId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "amount": { "type": "number" },
+        "transactionType": { "type": "string", "enum": ["REJESHO", "FAINI"] },
+        "paymentMethod": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "principalPortion": { "type": "number" },
+        "interestPortion": { "type": "number" },
+        "finePortion": { "type": "number" },
+        "debtBefore": { "type": "number" },
+        "debtAfter": { "type": "number" },
+        "details": { "type": "string", "maxLength": 500 },
+        "recordedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recordedByName": { "type": "string", "maxLength": 120 },
+        "isReversed": { "type": "boolean" },
+        "reversalReason": { "type": "string", "maxLength": 500 },
+        "reportDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "receiptNo", "loanId", "customerId", "companyId", "branchId", "amount", "transactionType", "paymentMethod", "principalPortion", "interestPortion", "finePortion", "debtBefore", "debtAfter", "recordedBy", "isReversed", "reportDate", "createdAt", "updatedAt"]
+    },
+    "Income": {
+      "title": "Mapato",
+      "description": "Branch other income record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "amount": { "type": "number" },
+        "category": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "paymentMethod": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "details": { "type": "string", "maxLength": 500 },
+        "recordedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recordedByName": { "type": "string", "maxLength": 120 },
+        "isReversed": { "type": "boolean" },
+        "reportDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "companyId", "branchId", "amount", "category", "paymentMethod", "recordedBy", "isReversed", "reportDate", "createdAt"]
+    },
+    "Expense": {
+      "title": "Matumizi",
+      "description": "Branch expense record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "amount": { "type": "number" },
+        "transferFee": { "type": "number" },
+        "category": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "paymentMethod": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "details": { "type": "string", "maxLength": 500 },
+        "recordedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recordedByName": { "type": "string", "maxLength": 120 },
+        "isReversed": { "type": "boolean" },
+        "reversalReason": { "type": "string", "maxLength": 500 },
+        "reportDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "companyId", "branchId", "amount", "transferFee", "category", "paymentMethod", "recordedBy", "isReversed", "reportDate", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Kitengo",
+      "description": "Company income or expense category",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["INCOME", "EXPENSE"] },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "companyId", "type", "name", "createdBy", "createdAt"]
+    },
+    "BakiKuuDay": {
+      "title": "BakiKuu ya Siku",
+      "description": "Daily branch cash reconciliation snapshot",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reportDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "openingBalance": { "type": "number" },
+        "incomeAmount": { "type": "number" },
+        "expenseAmount": { "type": "number" },
+        "disbursementAmount": { "type": "number" },
+        "principalRepaid": { "type": "number" },
+        "interestRepaid": { "type": "number" },
+        "finesCollected": { "type": "number" },
+        "closingBalance": { "type": "number" },
+        "isClosed": { "type": "boolean" },
+        "closedBy": { "type": "string", "maxLength": 120 },
+        "closedAt": { "type": "string", "maxLength": 64 },
+        "reopenedBy": { "type": "string", "maxLength": 120 },
+        "reopenedAt": { "type": "string", "maxLength": 64 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "companyId", "branchId", "reportDate", "openingBalance", "incomeAmount", "expenseAmount", "disbursementAmount", "principalRepaid", "interestRepaid", "finesCollected", "closingBalance", "isClosed", "createdBy", "createdAt", "updatedAt"]
+    },
+    "UnitLog": {
+      "title": "Kumbukumbu ya Units",
+      "description": "Audit trail of Super Admin unit adjustments",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyName": { "type": "string", "maxLength": 160 },
+        "branchId": { "type": "string", "maxLength": 128 },
+        "branchName": { "type": "string", "maxLength": 120 },
+        "actionType": { "type": "string", "enum": ["ADD", "DEDUCT", "SET"] },
+        "unitsCount": { "type": "number" },
+        "balanceBefore": { "type": "number" },
+        "balanceAfter": { "type": "number" },
+        "dateApplied": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "recordedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "companyId", "actionType", "unitsCount", "balanceBefore", "balanceAfter", "dateApplied", "recordedBy", "createdAt"]
+    },
+    "CorrectionRequest": {
+      "title": "Ombi la Marekebisho",
+      "description": "Reversal/correction request requiring manager approval",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchName": { "type": "string", "maxLength": 120 },
+        "companyName": { "type": "string", "maxLength": 160 },
+        "transactionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "transactionType": { "type": "string", "enum": ["REPAYMENT", "EXPENSE"] },
+        "receiptOrRef": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "amount": { "type": "number" },
+        "reason": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "requestedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "requestedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requestedAt": { "type": "string", "maxLength": 64 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "reviewedAt": { "type": "string", "maxLength": 64 },
+        "reviewNotes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "companyId", "branchId", "transactionId", "transactionType", "receiptOrRef", "amount", "reason", "status", "requestedBy", "requestedByUid", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "Kumbukumbu ya Ukaguzi",
+      "description": "Immutable security and operational audit trail",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyId": { "type": "string", "maxLength": 128 },
+        "companyName": { "type": "string", "maxLength": 160 },
+        "branchId": { "type": "string", "maxLength": 128 },
+        "branchName": { "type": "string", "maxLength": 120 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "action": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "details": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "username", "action", "details", "createdAt"]
+    },
+    "TestConnection": {
+      "title": "TestConnection",
+      "description": "Health check sentinel document",
+      "type": "object",
+      "properties": {
+        "ok": { "type": "boolean" }
+      },
+      "required": ["ok"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": "AdminMarker",
+      "description": "Super Admin role markers keyed by Firebase Auth UID"
+    },
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "Operational user role, company, branch scope, and permissions"
+    },
+    "/users/{userId}/private/{infoId}": {
+      "schema": "UserPrivateInfo",
+      "description": "Isolated user PII (email, phone)"
+    },
+    "/staffInvites/{inviteId}": {
+      "schema": "StaffInvite",
+      "description": "Pre-authorized staff and company admin email links"
+    },
+    "/companies/{companyId}": {
+      "schema": "Company",
+      "description": "Microfinance company tenants"
+    },
+    "/branches/{branchId}": {
+      "schema": "Branch",
+      "description": "Company branches"
+    },
+    "/loanProducts/{productId}": {
+      "schema": "LoanProduct",
+      "description": "Loan products per company"
+    },
+    "/customers/{customerId}": {
+      "schema": "Customer",
+      "description": "Registered customers per branch"
+    },
+    "/collaterals/{collateralId}": {
+      "schema": "Collateral",
+      "description": "Customer collaterals per branch"
+    },
+    "/guarantors/{guarantorId}": {
+      "schema": "Guarantor",
+      "description": "Customer guarantors per branch"
+    },
+    "/loans/{loanId}": {
+      "schema": "Loan",
+      "description": "Loan contracts per branch"
+    },
+    "/repayments/{repaymentId}": {
+      "schema": "Repayment",
+      "description": "Repayment and fine receipts"
+    },
+    "/incomes/{incomeId}": {
+      "schema": "Income",
+      "description": "Other branch income records"
+    },
+    "/expenses/{expenseId}": {
+      "schema": "Expense",
+      "description": "Branch expense records"
+    },
+    "/categories/{categoryId}": {
+      "schema": "Category",
+      "description": "Income and expense categories per company"
+    },
+    "/bakikuuDays/{dayId}": {
+      "schema": "BakiKuuDay",
+      "description": "Daily branch cash reconciliation snapshots"
+    },
+    "/unitLogs/{logId}": {
+      "schema": "UnitLog",
+      "description": "Audit logs of unit adjustments"
+    },
+    "/correctionRequests/{requestId}": {
+      "schema": "CorrectionRequest",
+      "description": "Transaction reversal and correction requests"
+    },
+    "/auditLogs/{logId}": {
+      "schema": "AuditLog",
+      "description": "Immutable operational audit logs"
+    },
+    "/test/{docId}": {
+      "schema": "TestConnection",
+      "description": "Startup Firestore connection check sentinel"
+    }
+  }
+}

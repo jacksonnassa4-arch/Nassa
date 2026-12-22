@@ -1,0 +1,1088 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny All)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // GLOBAL PRIMITIVES & IDENTITY HELPERS
+    // =========================================================================
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'jacksonnassa4@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function hasUserDoc() {
+      return isVerifiedUser() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isActiveMember() {
+      return hasUserDoc() && userDoc().isActive == true;
+    }
+
+    function isStaffInCompany(companyId) {
+      return isActiveMember() && userDoc().companyId == companyId;
+    }
+
+    function isCompanyAdmin(companyId) {
+      return isStaffInCompany(companyId) && userDoc().role == 'COMPANY_ADMIN';
+    }
+
+    function hasBranchAccess(companyId, branchId) {
+      return isStaffInCompany(companyId) && (
+        userDoc().role == 'COMPANY_ADMIN' ||
+        userDoc().canSeeAllBranches == true ||
+        branchId in userDoc().branchIds
+      );
+    }
+
+    function hasPermission(perm) {
+      return isActiveMember() && (
+        userDoc().role == 'COMPANY_ADMIN' ||
+        perm in userDoc().permissions
+      );
+    }
+
+    function isValidDateString(s) {
+      return s is string && s.size() == 10 && s.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    // =========================================================================
+    // VALIDATION BLUEPRINTS (Anti-Update-Gap: no existing()/diff() inside)
+    // =========================================================================
+
+    function isValidAdminMarker(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['id', 'username', 'fullName', 'role', 'companyId', 'branchIds', 'canSeeAllBranches', 'permissions', 'isActive', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'username', 'fullName', 'role', 'companyId', 'companyName', 'branchIds', 'canSeeAllBranches', 'permissions', 'isActive', 'inviteId', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.username is string && data.username.size() >= 2 && data.username.size() <= 64
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+        && data.role in ['SUPER_ADMIN', 'COMPANY_ADMIN', 'BRANCH_ADMIN', 'STAFF']
+        && data.companyId is string && data.companyId.size() <= 128
+        && (!('companyName' in data) || (data.companyName is string && data.companyName.size() <= 160))
+        && isValidStringList(data.branchIds, 50)
+        && data.canSeeAllBranches is bool
+        && isValidStringList(data.permissions, 40)
+        && data.isActive is bool
+        && (!('inviteId' in data) || (data.inviteId is string && data.inviteId.size() <= 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data) {
+      return data.keys().hasAll(['userId', 'email', 'phone', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'email', 'phone', 'createdAt', 'updatedAt'])
+        && isValidId(data.userId)
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.phone is string && data.phone.size() <= 30
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStaffInvite(data) {
+      return data.keys().hasAll(['id', 'email', 'username', 'fullName', 'phone', 'role', 'companyId', 'branchIds', 'canSeeAllBranches', 'permissions', 'isActive', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'email', 'username', 'fullName', 'phone', 'role', 'companyId', 'companyName', 'branchIds', 'canSeeAllBranches', 'permissions', 'isActive', 'claimedUid', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.username is string && data.username.size() >= 2 && data.username.size() <= 64
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+        && data.phone is string && data.phone.size() <= 30
+        && data.role in ['COMPANY_ADMIN', 'BRANCH_ADMIN', 'STAFF']
+        && isValidId(data.companyId)
+        && (!('companyName' in data) || (data.companyName is string && data.companyName.size() <= 160))
+        && isValidStringList(data.branchIds, 50)
+        && data.canSeeAllBranches is bool
+        && isValidStringList(data.permissions, 40)
+        && data.isActive is bool
+        && (!('claimedUid' in data) || (data.claimedUid is string && data.claimedUid.size() <= 128))
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCompany(data) {
+      return data.keys().hasAll(['id', 'name', 'unitsBalance', 'isActive', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'registrationNumber', 'phone', 'email', 'address', 'region', 'district', 'adminUsername', 'adminName', 'adminPhone', 'adminEmail', 'unitsBalance', 'isActive', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 160
+        && (!('registrationNumber' in data) || (data.registrationNumber is string && data.registrationNumber.size() <= 64))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 30))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 160))
+        && (!('address' in data) || (data.address is string && data.address.size() <= 250))
+        && (!('region' in data) || (data.region is string && data.region.size() <= 80))
+        && (!('district' in data) || (data.district is string && data.district.size() <= 80))
+        && (!('adminUsername' in data) || (data.adminUsername is string && data.adminUsername.size() <= 64))
+        && (!('adminName' in data) || (data.adminName is string && data.adminName.size() <= 120))
+        && (!('adminPhone' in data) || (data.adminPhone is string && data.adminPhone.size() <= 30))
+        && (!('adminEmail' in data) || (data.adminEmail is string && data.adminEmail.size() <= 160))
+        && data.unitsBalance is number && data.unitsBalance >= 0
+        && data.isActive is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBranch(data) {
+      return data.keys().hasAll(['id', 'companyId', 'name', 'region', 'district', 'minLoan', 'maxLoan', 'vatPercentage', 'unitsBalance', 'isActive', 'collateralRequired', 'guarantorRequired', 'paymentMethods', 'paymentDetails', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'companyId', 'companyName', 'name', 'region', 'district', 'minLoan', 'maxLoan', 'vatPercentage', 'unitsBalance', 'isActive', 'collateralRequired', 'guarantorRequired', 'paymentMethods', 'paymentDetails', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.companyId)
+        && (!('companyName' in data) || (data.companyName is string && data.companyName.size() <= 160))
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.region is string && data.region.size() >= 2 && data.region.size() <= 80
+        && data.district is string && data.district.size() >= 2 && data.district.size() <= 80
+        && data.minLoan is number && data.minLoan >= 0
+        && data.maxLoan is number && data.maxLoan >= data.minLoan
+        && data.vatPercentage is number && data.vatPercentage >= 0 && data.vatPercentage <= 100
+        && data.unitsBalance is number && data.unitsBalance >= 0
+        && data.isActive is bool
+        && data.collateralRequired is bool
+        && data.guarantorRequired is bool
+        && isValidStringList(data.paymentMethods, 20)
+        && data.paymentDetails is map && data.paymentDetails.keys().size() <= 30
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLoanProduct(data) {
+      return data.keys().hasAll(['id', 'companyId', 'name', 'minAmount', 'maxAmount', 'interestCalculation', 'interestRate', 'durationDays', 'repaymentFrequency', 'processingFeePercentage', 'penaltyPerDay', 'isActive', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'companyId', 'name', 'minAmount', 'maxAmount', 'interestCalculation', 'interestRate', 'durationDays', 'repaymentFrequency', 'processingFeePercentage', 'penaltyPerDay', 'isActive', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.companyId)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.minAmount is number && data.minAmount >= 0
+        && data.maxAmount is number && data.maxAmount >= data.minAmount
+        && data.interestCalculation in ['FLAT', 'REDUCING_BALANCE']
+        && data.interestRate is number && data.interestRate >= 0 && data.interestRate <= 500
+        && data.durationDays is number && data.durationDays >= 1
+        && data.repaymentFrequency is string && data.repaymentFrequency.size() >= 2 && data.repaymentFrequency.size() <= 32
+        && data.processingFeePercentage is number && data.processingFeePercentage >= 0
+        && data.penaltyPerDay is number && data.penaltyPerDay >= 0
+        && data.isActive is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomer(data) {
+      return data.keys().hasAll(['id', 'companyId', 'branchId', 'firstName', 'lastName', 'phone', 'hasWhatsapp', 'street', 'occupation', 'gender', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'companyId', 'branchId', 'branchName', 'firstName', 'middleName', 'lastName', 'nickname', 'phone', 'hasWhatsapp', 'street', 'houseNumber', 'occupation', 'gender', 'loanOfficerId', 'loanOfficerName', 'photoUrl', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.companyId)
+        && isValidId(data.branchId)
+        && (!('branchName' in data) || (data.branchName is string && data.branchName.size() <= 120))
+        && data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 80
+        && (!('middleName' in data) || (data.middleName is string && data.middleName.size() <= 80))
+        && data.lastName is string && data.lastName.size() >= 1 && data.lastName.size() <= 80
+        && (!('nickname' in data) || (data.nickname is string && data.nickname.size() <= 80))
+        && data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 25
+        && data.hasWhatsapp is bool
+        && data.street is string && data.street.size() >= 1 && data.street.size() <= 120
+        && (!('houseNumber' in data) || (data.houseNumber is string && data.houseNumber.size() <= 40))
+        && data.occupation is string && data.occupation.size() >= 1 && data.occupation.size() <= 120
+        && data.gender in ['ME', 'KE']
+        && (!('loanOfficerId' in data) || (data.loanOfficerId is string && data.loanOfficerId.size() <= 128))
+        && (!('loanOfficerName' in data) || (data.loanOfficerName is string && data.loanOfficerName.size() <= 120))
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 16384))
+        && data.status in ['MPYA', 'PITISHWA', 'MALIZA']
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCollateral(data) {
+      return data.keys().hasAll(['id', 'customerId', 'companyId', 'branchId', 'name', 'estimatedValue', 'recordedBy', 'createdAt'])
+        && data.keys().hasOnly(['id', 'customerId', 'companyId', 'branchId', 'name', 'description', 'estimatedValue', 'photoUrl', 'recordedBy', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.customerId)
+        && isValidId(data.companyId)
+        && isValidId(data.branchId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && (!('description' in data) || (data.description is string && data.description.size() <= 500))
+        && data.estimatedValue is number && data.estimatedValue >= 0
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 16384))
+        && data.recordedBy is string && data.recordedBy.size() >= 1 && data.recordedBy.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidGuarantor(data) {
+      return data.keys().hasAll(['id', 'customerId', 'companyId', 'branchId', 'fullName', 'phone', 'hasWhatsapp', 'recordedBy', 'createdAt'])
+        && data.keys().hasOnly(['id', 'customerId', 'companyId', 'branchId', 'fullName', 'phone', 'hasWhatsapp', 'street', 'district', 'occupation', 'relationship', 'photoUrl', 'recordedBy', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.customerId)
+        && isValidId(data.companyId)
+        && isValidId(data.branchId)
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+        && data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 25
+        && data.hasWhatsapp is bool
+        && (!('street' in data) || (data.street is string && data.street.size() <= 120))
+        && (!('district' in data) || (data.district is string && data.district.size() <= 80))
+        && (!('occupation' in data) || (data.occupation is string && data.occupation.size() <= 120))
+        && (!('relationship' in data) || (data.relationship is string && data.relationship.size() <= 80))
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 16384))
+        && data.recordedBy is string && data.recordedBy.size() >= 1 && data.recordedBy.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidLoan(data) {
+      return data.keys().hasAll(['id', 'referenceNo', 'customerId', 'companyId', 'branchId', 'productId', 'principal', 'interestRate', 'interestCalculation', 'interestAmount', 'processingFee', 'totalPayable', 'paidAmount', 'remainingBalance', 'durationDays', 'startDate', 'dueDate', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'referenceNo', 'customerId', 'companyId', 'branchId', 'productId', 'productName', 'principal', 'interestRate', 'interestCalculation', 'interestAmount', 'processingFee', 'totalPayable', 'paidAmount', 'remainingBalance', 'durationDays', 'startDate', 'dueDate', 'approvedBy', 'loanOfficerId', 'status', 'repaymentSchedule', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.referenceNo is string && data.referenceNo.size() >= 3 && data.referenceNo.size() <= 40
+        && isValidId(data.customerId)
+        && isValidId(data.companyId)
+        && isValidId(data.branchId)
+        && isValidId(data.productId)
+        && (!('productName' in data) || (data.productName is string && data.productName.size() <= 120))
+        && data.principal is number && data.principal > 0
+        && data.interestRate is number && data.interestRate >= 0
+        && data.interestCalculation in ['FLAT', 'REDUCING_BALANCE']
+        && data.interestAmount is number && data.interestAmount >= 0
+        && data.processingFee is number && data.processingFee >= 0
+        && data.totalPayable is number && data.totalPayable >= data.principal
+        && data.paidAmount is number && data.paidAmount >= 0
+        && data.remainingBalance is number && data.remainingBalance >= 0
+        && data.durationDays is number && data.durationDays >= 1
+        && isValidDateString(data.startDate)
+        && isValidDateString(data.dueDate)
+        && (!('approvedBy' in data) || (data.approvedBy is string && data.approvedBy.size() <= 128))
+        && (!('loanOfficerId' in data) || (data.loanOfficerId is string && data.loanOfficerId.size() <= 128))
+        && data.status in ['ACTIVE', 'PAID', 'OVERDUE', 'REJECTED', 'CANCELLED']
+        && (!('repaymentSchedule' in data) || (data.repaymentSchedule is list && data.repaymentSchedule.size() <= 60 && (data.repaymentSchedule.size() == 0 || (data.repaymentSchedule[0] is map && data.repaymentSchedule[0].keys().size() <= 10))))
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRepayment(data) {
+      return data.keys().hasAll(['id', 'receiptNo', 'loanId', 'customerId', 'companyId', 'branchId', 'amount', 'transactionType', 'paymentMethod', 'principalPortion', 'interestPortion', 'finePortion', 'debtBefore', 'debtAfter', 'recordedBy', 'isReversed', 'reportDate', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'receiptNo', 'idempotencyKey', 'loanId', 'customerId', 'companyId', 'branchId', 'amount', 'transactionType', 'paymentMethod', 'principalPortion', 'interestPortion', 'finePortion', 'debtBefore', 'debtAfter', 'details', 'recordedBy', 'recordedByName', 'isReversed', 'reversalReason', 'reportDate', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.receiptNo is string && data.receiptNo.size() >= 4 && data.receiptNo.size() <= 40
+        && (!('idempotencyKey' in data) || (data.idempotencyKey is string && data.idempotencyKey.size() <= 128))
+        && isValidId(data.loanId)
+        && isValidId(data.customerId)
+        && isValidId(data.companyId)
+        && isValidId(data.branchId)
+        && data.amount is number && data.amount > 0
+        && data.transactionType in ['REJESHO', 'FAINI']
+        && data.paymentMethod is string && data.paymentMethod.size() >= 2 && data.paymentMethod.size() <= 64
+        && data.principalPortion is number && data.principalPortion >= 0
+        && data.interestPortion is number && data.interestPortion >= 0
+        && data.finePortion is number && data.finePortion >= 0
+        && data.debtBefore is number && data.debtBefore >= 0
+        && data.debtAfter is number && data.debtAfter >= 0
+        && (!('details' in data) || (data.details is string && data.details.size() <= 500))
+        && isValidId(data.recordedBy)
+        && (!('recordedByName' in data) || (data.recordedByName is string && data.recordedByName.size() <= 120))
+        && data.isReversed is bool
+        && (!('reversalReason' in data) || (data.reversalReason is string && data.reversalReason.size() <= 500))
+        && isValidDateString(data.reportDate)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidIncome(data) {
+      return data.keys().hasAll(['id', 'companyId', 'branchId', 'amount', 'category', 'paymentMethod', 'recordedBy', 'isReversed', 'reportDate', 'createdAt'])
+        && data.keys().hasOnly(['id', 'companyId', 'branchId', 'amount', 'category', 'paymentMethod', 'details', 'recordedBy', 'recordedByName', 'isReversed', 'reportDate', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.companyId)
+        && isValidId(data.branchId)
+        && data.amount is number && data.amount > 0
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 120
+        && data.paymentMethod is string && data.paymentMethod.size() >= 2 && data.paymentMethod.size() <= 64
+        && (!('details' in data) || (data.details is string && data.details.size() <= 500))
+        && isValidId(data.recordedBy)
+        && (!('recordedByName' in data) || (data.recordedByName is string && data.recordedByName.size() <= 120))
+        && data.isReversed is bool
+        && isValidDateString(data.reportDate)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidExpense(data) {
+      return data.keys().hasAll(['id', 'companyId', 'branchId', 'amount', 'transferFee', 'category', 'paymentMethod', 'recordedBy', 'isReversed', 'reportDate', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'companyId', 'branchId', 'amount', 'transferFee', 'category', 'paymentMethod', 'details', 'recordedBy', 'recordedByName', 'isReversed', 'reversalReason', 'reportDate', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.companyId)
+        && isValidId(data.branchId)
+        && data.amount is number && data.amount > 0
+        && data.transferFee is number && data.transferFee >= 0
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 120
+        && data.paymentMethod is string && data.paymentMethod.size() >= 2 && data.paymentMethod.size() <= 64
+        && (!('details' in data) || (data.details is string && data.details.size() <= 500))
+        && isValidId(data.recordedBy)
+        && (!('recordedByName' in data) || (data.recordedByName is string && data.recordedByName.size() <= 120))
+        && data.isReversed is bool
+        && (!('reversalReason' in data) || (data.reversalReason is string && data.reversalReason.size() <= 500))
+        && isValidDateString(data.reportDate)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll(['id', 'companyId', 'type', 'name', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['id', 'companyId', 'type', 'name', 'createdBy', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.companyId)
+        && data.type in ['INCOME', 'EXPENSE']
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBakiKuuDay(data) {
+      return data.keys().hasAll(['id', 'companyId', 'branchId', 'reportDate', 'openingBalance', 'incomeAmount', 'expenseAmount', 'disbursementAmount', 'principalRepaid', 'interestRepaid', 'finesCollected', 'closingBalance', 'isClosed', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'companyId', 'branchId', 'reportDate', 'openingBalance', 'incomeAmount', 'expenseAmount', 'disbursementAmount', 'principalRepaid', 'interestRepaid', 'finesCollected', 'closingBalance', 'isClosed', 'closedBy', 'closedAt', 'reopenedBy', 'reopenedAt', 'notes', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.companyId)
+        && isValidId(data.branchId)
+        && isValidDateString(data.reportDate)
+        && data.openingBalance is number
+        && data.incomeAmount is number && data.incomeAmount >= 0
+        && data.expenseAmount is number && data.expenseAmount >= 0
+        && data.disbursementAmount is number && data.disbursementAmount >= 0
+        && data.principalRepaid is number && data.principalRepaid >= 0
+        && data.interestRepaid is number && data.interestRepaid >= 0
+        && data.finesCollected is number && data.finesCollected >= 0
+        && data.closingBalance is number
+        && data.isClosed is bool
+        && (!('closedBy' in data) || (data.closedBy is string && data.closedBy.size() <= 120))
+        && (!('closedAt' in data) || (data.closedAt is string && data.closedAt.size() <= 64))
+        && (!('reopenedBy' in data) || (data.reopenedBy is string && data.reopenedBy.size() <= 120))
+        && (!('reopenedAt' in data) || (data.reopenedAt is string && data.reopenedAt.size() <= 64))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUnitLog(data) {
+      return data.keys().hasAll(['id', 'companyId', 'actionType', 'unitsCount', 'balanceBefore', 'balanceAfter', 'dateApplied', 'recordedBy', 'createdAt'])
+        && data.keys().hasOnly(['id', 'companyId', 'companyName', 'branchId', 'branchName', 'actionType', 'unitsCount', 'balanceBefore', 'balanceAfter', 'dateApplied', 'recordedBy', 'notes', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.companyId)
+        && (!('companyName' in data) || (data.companyName is string && data.companyName.size() <= 160))
+        && (!('branchId' in data) || (data.branchId is string && data.branchId.size() <= 128))
+        && (!('branchName' in data) || (data.branchName is string && data.branchName.size() <= 120))
+        && data.actionType in ['ADD', 'DEDUCT', 'SET']
+        && data.unitsCount is number && data.unitsCount >= 0
+        && data.balanceBefore is number && data.balanceBefore >= 0
+        && data.balanceAfter is number && data.balanceAfter >= 0
+        && isValidDateString(data.dateApplied)
+        && data.recordedBy is string && data.recordedBy.size() >= 1 && data.recordedBy.size() <= 128
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCorrectionRequest(data) {
+      return data.keys().hasAll(['id', 'companyId', 'branchId', 'transactionId', 'transactionType', 'receiptOrRef', 'amount', 'reason', 'status', 'requestedBy', 'requestedByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'companyId', 'branchId', 'branchName', 'companyName', 'transactionId', 'transactionType', 'receiptOrRef', 'amount', 'reason', 'status', 'requestedBy', 'requestedByUid', 'requestedAt', 'reviewedBy', 'reviewedAt', 'reviewNotes', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.companyId)
+        && isValidId(data.branchId)
+        && (!('branchName' in data) || (data.branchName is string && data.branchName.size() <= 120))
+        && (!('companyName' in data) || (data.companyName is string && data.companyName.size() <= 160))
+        && isValidId(data.transactionId)
+        && data.transactionType in ['REPAYMENT', 'EXPENSE']
+        && data.receiptOrRef is string && data.receiptOrRef.size() >= 1 && data.receiptOrRef.size() <= 64
+        && data.amount is number && data.amount >= 0
+        && data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 500
+        && data.status in ['PENDING', 'APPROVED', 'REJECTED']
+        && data.requestedBy is string && data.requestedBy.size() >= 1 && data.requestedBy.size() <= 128
+        && isValidId(data.requestedByUid)
+        && (!('requestedAt' in data) || (data.requestedAt is string && data.requestedAt.size() <= 64))
+        && (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 128))
+        && (!('reviewedAt' in data) || (data.reviewedAt is string && data.reviewedAt.size() <= 64))
+        && (!('reviewNotes' in data) || (data.reviewNotes is string && data.reviewNotes.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'userId', 'username', 'action', 'details', 'createdAt'])
+        && data.keys().hasOnly(['id', 'companyId', 'companyName', 'branchId', 'branchName', 'userId', 'username', 'action', 'details', 'entityId', 'createdAt'])
+        && isValidId(data.id)
+        && (!('companyId' in data) || (data.companyId is string && data.companyId.size() <= 128))
+        && (!('companyName' in data) || (data.companyName is string && data.companyName.size() <= 160))
+        && (!('branchId' in data) || (data.branchId is string && data.branchId.size() <= 128))
+        && (!('branchName' in data) || (data.branchName is string && data.branchName.size() <= 120))
+        && isValidId(data.userId)
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 120
+        && data.action is string && data.action.size() >= 2 && data.action.size() <= 64
+        && data.details is string && data.details.size() >= 1 && data.details.size() <= 500
+        && (!('entityId' in data) || (data.entityId is string && data.entityId.size() <= 128))
+        && data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // COLLECTION MATCH BLOCKS
+    // =========================================================================
+
+    // Health check sentinel for boot connectivity testConnection()
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, write: if false;
+    }
+
+    // Super Admin marker collection
+    match /admins/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidAdminMarker(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && ((isBootstrappedAdmin() && userId == request.auth.uid && incoming().email == 'jacksonnassa4@gmail.com') || isAdmin());
+      allow update, delete: if false;
+    }
+
+    // Operational Users & Split Private PII Subcollection
+    match /users/{userId} {
+      allow get: if isVerifiedUser()
+        && isValidId(userId)
+        && (
+          userId == request.auth.uid ||
+          isAdmin() ||
+          (isActiveMember() && existing().companyId == userDoc().companyId)
+        );
+      allow list: if isVerifiedUser() && (
+        isAdmin() ||
+        (isActiveMember() && existing().companyId == userDoc().companyId)
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().id == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isBootstrappedAdmin() && userId == request.auth.uid && incoming().role == 'SUPER_ADMIN') ||
+          isAdmin() ||
+          (
+            userId == request.auth.uid &&
+            'inviteId' in incoming() &&
+            isValidId(incoming().inviteId) &&
+            exists(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)) &&
+            get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.email == request.auth.token.email &&
+            get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.isActive == true &&
+            get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.role == incoming().role &&
+            get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.companyId == incoming().companyId &&
+            get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.branchIds == incoming().branchIds &&
+            get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.canSeeAllBranches == incoming().canSeeAllBranches &&
+            get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.permissions == incoming().permissions
+          )
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().id == existing().id
+        && incoming().companyId == existing().companyId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'role', 'branchIds', 'canSeeAllBranches', 'permissions', 'isActive', 'updatedAt'])) ||
+          (
+            isStaffInCompany(existing().companyId) &&
+            existing().role != 'SUPER_ADMIN' &&
+            incoming().role != 'SUPER_ADMIN' &&
+            (isCompanyAdmin(existing().companyId) || hasPermission('MANAGE_PERMISSIONS')) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'role', 'branchIds', 'canSeeAllBranches', 'permissions', 'isActive', 'updatedAt'])
+          ) ||
+          (
+            userId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+
+      match /private/{infoId} {
+        allow get: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(infoId)
+          && (
+            userId == request.auth.uid ||
+            isAdmin() ||
+            isCompanyAdmin(get(/databases/$(database)/documents/users/$(userId)).data.companyId)
+          );
+        allow list: if isVerifiedUser() && (userId == request.auth.uid || isAdmin());
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(infoId)
+          && infoId == 'info'
+          && isValidUserPrivateInfo(incoming())
+          && incoming().userId == userId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (userId == request.auth.uid || isAdmin());
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(infoId)
+          && infoId == 'info'
+          && isValidUserPrivateInfo(incoming())
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'updatedAt'])
+          && (userId == request.auth.uid || isAdmin());
+        allow delete: if false;
+      }
+    }
+
+    // Staff & Company Admin Email Invites
+    match /staffInvites/{inviteId} {
+      allow get: if isVerifiedUser()
+        && isValidId(inviteId)
+        && (
+          existing().email == request.auth.token.email ||
+          isAdmin() ||
+          isCompanyAdmin(existing().companyId) ||
+          (isStaffInCompany(existing().companyId) && hasPermission('ADD_STAFF'))
+        );
+      allow list: if isVerifiedUser() && (
+        existing().email == request.auth.token.email ||
+        isAdmin() ||
+        isCompanyAdmin(existing().companyId) ||
+        (isStaffInCompany(existing().companyId) && hasPermission('ADD_STAFF'))
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(inviteId)
+        && isValidStaffInvite(incoming())
+        && incoming().id == inviteId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/companies/$(incoming().companyId))
+        && (
+          isAdmin() ||
+          (
+            isCompanyAdmin(incoming().companyId) ||
+            (isStaffInCompany(incoming().companyId) && hasPermission('ADD_STAFF') && incoming().role != 'COMPANY_ADMIN')
+          )
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(inviteId)
+        && isValidStaffInvite(incoming())
+        && incoming().id == existing().id
+        && incoming().companyId == existing().companyId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'role', 'branchIds', 'canSeeAllBranches', 'permissions', 'isActive', 'claimedUid', 'updatedAt'])) ||
+          (
+            isStaffInCompany(existing().companyId) &&
+            (isCompanyAdmin(existing().companyId) || hasPermission('MANAGE_PERMISSIONS')) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'role', 'branchIds', 'canSeeAllBranches', 'permissions', 'isActive', 'updatedAt'])
+          ) ||
+          (
+            existing().email == request.auth.token.email &&
+            existing().isActive == true &&
+            incoming().claimedUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['claimedUid', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // Companies (Super Admin manages companies and unit balances)
+    match /companies/{companyId} {
+      allow get: if isVerifiedUser()
+        && isValidId(companyId)
+        && (isAdmin() || isStaffInCompany(companyId));
+      allow list: if isVerifiedUser() && (
+        isAdmin() ||
+        (isActiveMember() && existing().id == userDoc().companyId)
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(companyId)
+        && isValidCompany(incoming())
+        && incoming().id == companyId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerifiedUser()
+        && isValidId(companyId)
+        && isValidCompany(incoming())
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'email', 'address', 'region', 'district', 'unitsBalance', 'isActive', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Branches (Company Admin creates/updates settings; Super Admin adjusts unitsBalance)
+    match /branches/{branchId} {
+      allow get: if isVerifiedUser()
+        && isValidId(branchId)
+        && (isAdmin() || hasBranchAccess(existing().companyId, branchId));
+      allow list: if isVerifiedUser() && (
+        isAdmin() ||
+        hasBranchAccess(existing().companyId, existing().id)
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(branchId)
+        && isValidBranch(incoming())
+        && incoming().id == branchId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/companies/$(incoming().companyId))
+        && isStaffInCompany(incoming().companyId)
+        && (isCompanyAdmin(incoming().companyId) || hasPermission('MANAGE_BRANCHES'));
+      allow update: if isVerifiedUser()
+        && isValidId(branchId)
+        && isValidBranch(incoming())
+        && incoming().id == existing().id
+        && incoming().companyId == existing().companyId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['unitsBalance', 'isActive', 'name', 'region', 'district', 'minLoan', 'maxLoan', 'vatPercentage', 'collateralRequired', 'guarantorRequired', 'paymentMethods', 'paymentDetails', 'updatedAt'])) ||
+          (
+            isStaffInCompany(existing().companyId) &&
+            (isCompanyAdmin(existing().companyId) || hasPermission('MANAGE_SETTINGS') || hasPermission('MANAGE_BRANCHES')) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'region', 'district', 'minLoan', 'maxLoan', 'vatPercentage', 'collateralRequired', 'guarantorRequired', 'isActive', 'paymentMethods', 'paymentDetails', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // Loan Products
+    match /loanProducts/{productId} {
+      allow get: if isVerifiedUser()
+        && isValidId(productId)
+        && (isAdmin() || isStaffInCompany(existing().companyId));
+      allow list: if isVerifiedUser() && (
+        isAdmin() ||
+        isStaffInCompany(existing().companyId)
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(productId)
+        && isValidLoanProduct(incoming())
+        && incoming().id == productId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/companies/$(incoming().companyId))
+        && (isAdmin() || (isStaffInCompany(incoming().companyId) && hasPermission('MANAGE_LOAN_PRODUCTS')));
+      allow update: if isVerifiedUser()
+        && isValidId(productId)
+        && isValidLoanProduct(incoming())
+        && incoming().id == existing().id
+        && incoming().companyId == existing().companyId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (isStaffInCompany(existing().companyId) && hasPermission('MANAGE_LOAN_PRODUCTS')))
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'minAmount', 'maxAmount', 'interestRate', 'durationDays', 'repaymentFrequency', 'processingFeePercentage', 'penaltyPerDay', 'isActive', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Customers (Strict branch & company isolation)
+    match /customers/{customerId} {
+      allow get: if isVerifiedUser()
+        && isValidId(customerId)
+        && (isAdmin() || (hasBranchAccess(existing().companyId, existing().branchId) && hasPermission('VIEW_CUSTOMERS')));
+      allow list: if isVerifiedUser() && (
+        isAdmin() ||
+        (hasBranchAccess(existing().companyId, existing().branchId) && hasPermission('VIEW_CUSTOMERS'))
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(customerId)
+        && isValidCustomer(incoming())
+        && incoming().id == customerId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/branches/$(incoming().branchId))
+        && (isAdmin() || (hasBranchAccess(incoming().companyId, incoming().branchId) && hasPermission('REGISTER_CUSTOMERS')));
+      allow update: if isVerifiedUser()
+        && isValidId(customerId)
+        && isValidCustomer(incoming())
+        && incoming().id == existing().id
+        && incoming().companyId == existing().companyId
+        && incoming().branchId == existing().branchId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            hasBranchAccess(existing().companyId, existing().branchId) &&
+            hasPermission('EDIT_CUSTOMERS') &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['firstName', 'middleName', 'lastName', 'nickname', 'phone', 'hasWhatsapp', 'street', 'houseNumber', 'occupation', 'gender', 'photoUrl', 'status', 'updatedAt'])
+          ) ||
+          (
+            hasBranchAccess(existing().companyId, existing().branchId) &&
+            (hasPermission('APPROVE_LOANS') || hasPermission('RECEIVE_REPAYMENTS')) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // Collaterals
+    match /collaterals/{collateralId} {
+      allow get: if isVerifiedUser()
+        && isValidId(collateralId)
+        && (isAdmin() || (hasBranchAccess(existing().companyId, existing().branchId) && hasPermission('VIEW_CUSTOMERS')));
+      allow list: if isVerifiedUser() && (
+        isAdmin() ||
+        (hasBranchAccess(existing().companyId, existing().branchId) && hasPermission('VIEW_CUSTOMERS'))
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(collateralId)
+        && isValidCollateral(incoming())
+        && incoming().id == collateralId
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/customers/$(incoming().customerId))
+        && (isAdmin() || (hasBranchAccess(incoming().companyId, incoming().branchId) && hasPermission('EDIT_CUSTOMERS')));
+      allow update, delete: if false;
+    }
+
+    // Guarantors
+    match /guarantors/{guarantorId} {
+      allow get: if isVerifiedUser()
+        && isValidId(guarantorId)
+        && (isAdmin() || (hasBranchAccess(existing().companyId, existing().branchId) && hasPermission('VIEW_CUSTOMERS')));
+      allow list: if isVerifiedUser() && (
+        isAdmin() ||
+        (hasBranchAccess(existing().companyId, existing().branchId) && hasPermission('VIEW_CUSTOMERS'))
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(guarantorId)
+        && isValidGuarantor(incoming())
+        && incoming().id == guarantorId
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/customers/$(incoming().customerId))
+        && (isAdmin() || (hasBranchAccess(incoming().companyId, incoming().branchId) && hasPermission('EDIT_CUSTOMERS')));
+      allow update, delete: if false;
+    }
+
+    // Loans
+    match /loans/{loanId} {
+      allow get: if isVerifiedUser()
+        && isValidId(loanId)
+        && (isAdmin() || hasBranchAccess(existing().companyId, existing().branchId));
+      allow list: if isVerifiedUser() && (
+        isAdmin() ||
+        hasBranchAccess(existing().companyId, existing().branchId)
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(loanId)
+        && isValidLoan(incoming())
+        && incoming().id == loanId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/customers/$(incoming().customerId))
+        && exists(/databases/$(database)/documents/loanProducts/$(incoming().productId))
+        && (isAdmin() || (hasBranchAccess(incoming().companyId, incoming().branchId) && hasPermission('APPROVE_LOANS')));
+      allow update: if isVerifiedUser()
+        && isValidId(loanId)
+        && isValidLoan(incoming())
+        && incoming().id == existing().id
+        && incoming().companyId == existing().companyId
+        && incoming().branchId == existing().branchId
+        && incoming().customerId == existing().customerId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            hasBranchAccess(existing().companyId, existing().branchId) &&
+            (hasPermission('RECEIVE_REPAYMENTS') || hasPermission('APPROVE_CORRECTIONS')) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'remainingBalance', 'status', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // Repayments & Fines (Atomically linked with loans)
+    match /repayments/{repaymentId} {
+      allow get: if isVerifiedUser()
+        && isValidId(repaymentId)
+        && (isAdmin() || (hasBranchAccess(existing().companyId, existing().branchId) && (hasPermission('VIEW_TRANSACTIONS') || hasPermission('RECEIVE_REPAYMENTS'))));
+      allow list: if isVerifiedUser() && (
+        isAdmin() ||
+        (hasBranchAccess(existing().companyId, existing().branchId) && (hasPermission('VIEW_TRANSACTIONS') || hasPermission('RECEIVE_REPAYMENTS')))
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(repaymentId)
+        && isValidRepayment(incoming())
+        && incoming().id == repaymentId
+        && incoming().recordedBy == request.auth.uid
+        && incoming().isReversed == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/loans/$(incoming().loanId))
+        && (isAdmin() || (hasBranchAccess(incoming().companyId, incoming().branchId) && (hasPermission('RECEIVE_REPAYMENTS') || hasPermission('RECEIVE_FINES'))));
+      allow update: if isVerifiedUser()
+        && isValidId(repaymentId)
+        && isValidRepayment(incoming())
+        && incoming().id == existing().id
+        && incoming().companyId == existing().companyId
+        && incoming().branchId == existing().branchId
+        && incoming().loanId == existing().loanId
+        && incoming().recordedBy == existing().recordedBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().isReversed == false
+        && incoming().isReversed == true
+        && (isAdmin() || (hasBranchAccess(existing().companyId, existing().branchId) && hasPermission('APPROVE_CORRECTIONS')))
+        && incoming().diff(existing()).affectedKeys().hasOnly(['isReversed', 'reversalReason', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Incomes
+    match /incomes/{incomeId} {
+      allow get: if isVerifiedUser()
+        && isValidId(incomeId)
+        && (isAdmin() || (hasBranchAccess(existing().companyId, existing().branchId) && (hasPermission('VIEW_INCOME') || hasPermission('VIEW_BAKIKUU'))));
+      allow list: if isVerifiedUser() && (
+        isAdmin() ||
+        (hasBranchAccess(existing().companyId, existing().branchId) && (hasPermission('VIEW_INCOME') || hasPermission('VIEW_BAKIKUU')))
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(incomeId)
+        && isValidIncome(incoming())
+        && incoming().id == incomeId
+        && incoming().recordedBy == request.auth.uid
+        && incoming().isReversed == false
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/branches/$(incoming().branchId))
+        && (isAdmin() || (hasBranchAccess(incoming().companyId, incoming().branchId) && hasPermission('ADD_INCOME')));
+      allow update, delete: if false;
+    }
+
+    // Expenses
+    match /expenses/{expenseId} {
+      allow get: if isVerifiedUser()
+        && isValidId(expenseId)
+        && (isAdmin() || (hasBranchAccess(existing().companyId, existing().branchId) && (hasPermission('VIEW_EXPENSES') || hasPermission('VIEW_BAKIKUU'))));
+      allow list: if isVerifiedUser() && (
+        isAdmin() ||
+        (hasBranchAccess(existing().companyId, existing().branchId) && (hasPermission('VIEW_EXPENSES') || hasPermission('VIEW_BAKIKUU')))
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(expenseId)
+        && isValidExpense(incoming())
+        && incoming().id == expenseId
+        && incoming().recordedBy == request.auth.uid
+        && incoming().isReversed == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/branches/$(incoming().branchId))
+        && (isAdmin() || (hasBranchAccess(incoming().companyId, incoming().branchId) && hasPermission('ADD_EXPENSES')));
+      allow update: if isVerifiedUser()
+        && isValidId(expenseId)
+        && isValidExpense(incoming())
+        && incoming().id == existing().id
+        && incoming().companyId == existing().companyId
+        && incoming().branchId == existing().branchId
+        && incoming().recordedBy == existing().recordedBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().isReversed == false
+        && incoming().isReversed == true
+        && (isAdmin() || (hasBranchAccess(existing().companyId, existing().branchId) && hasPermission('APPROVE_CORRECTIONS')))
+        && incoming().diff(existing()).affectedKeys().hasOnly(['isReversed', 'reversalReason', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Income/Expense Categories
+    match /categories/{categoryId} {
+      allow get: if isVerifiedUser()
+        && isValidId(categoryId)
+        && (isAdmin() || isStaffInCompany(existing().companyId));
+      allow list: if isVerifiedUser() && (
+        isAdmin() ||
+        isStaffInCompany(existing().companyId)
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(categoryId)
+        && isValidCategory(incoming())
+        && incoming().id == categoryId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/companies/$(incoming().companyId))
+        && (isAdmin() || (isStaffInCompany(incoming().companyId) && (hasPermission('MANAGE_SETTINGS') || isCompanyAdmin(incoming().companyId))));
+      allow update, delete: if false;
+    }
+
+    // BakiKuu Daily Cash Snapshots
+    match /bakikuuDays/{dayId} {
+      allow get: if isVerifiedUser()
+        && isValidId(dayId)
+        && (isAdmin() || (hasBranchAccess(existing().companyId, existing().branchId) && (hasPermission('VIEW_BAKIKUU') || hasPermission('VIEW_REPORTS'))));
+      allow list: if isVerifiedUser() && (
+        isAdmin() ||
+        (hasBranchAccess(existing().companyId, existing().branchId) && (hasPermission('VIEW_BAKIKUU') || hasPermission('VIEW_REPORTS')))
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(dayId)
+        && isValidBakiKuuDay(incoming())
+        && incoming().id == dayId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/branches/$(incoming().branchId))
+        && (isAdmin() || hasBranchAccess(incoming().companyId, incoming().branchId));
+      allow update: if isVerifiedUser()
+        && isValidId(dayId)
+        && isValidBakiKuuDay(incoming())
+        && incoming().id == existing().id
+        && incoming().companyId == existing().companyId
+        && incoming().branchId == existing().branchId
+        && incoming().reportDate == existing().reportDate
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            hasBranchAccess(existing().companyId, existing().branchId) &&
+            existing().isClosed == false &&
+            incoming().isClosed == false &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['openingBalance', 'incomeAmount', 'expenseAmount', 'disbursementAmount', 'principalRepaid', 'interestRepaid', 'finesCollected', 'closingBalance', 'updatedAt'])
+          ) ||
+          (
+            hasBranchAccess(existing().companyId, existing().branchId) &&
+            existing().isClosed == false &&
+            incoming().isClosed == true &&
+            hasPermission('MANAGE_SETTINGS') &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['isClosed', 'closedBy', 'closedAt', 'notes', 'closingBalance', 'openingBalance', 'incomeAmount', 'expenseAmount', 'disbursementAmount', 'principalRepaid', 'interestRepaid', 'finesCollected', 'updatedAt'])
+          ) ||
+          (
+            hasBranchAccess(existing().companyId, existing().branchId) &&
+            existing().isClosed == true &&
+            incoming().isClosed == false &&
+            hasPermission('APPROVE_CORRECTIONS') &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['isClosed', 'reopenedBy', 'reopenedAt', 'notes', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // Unit Logs (Super Admin creates, append-only)
+    match /unitLogs/{logId} {
+      allow get: if isVerifiedUser()
+        && isValidId(logId)
+        && (isAdmin() || isStaffInCompany(existing().companyId));
+      allow list: if isVerifiedUser() && (
+        isAdmin() ||
+        isStaffInCompany(existing().companyId)
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(logId)
+        && isValidUnitLog(incoming())
+        && incoming().id == logId
+        && incoming().createdAt == request.time
+        && isAdmin();
+      allow update, delete: if false;
+    }
+
+    // Correction Requests (Terminal state locked once APPROVED/REJECTED)
+    match /correctionRequests/{requestId} {
+      allow get: if isVerifiedUser()
+        && isValidId(requestId)
+        && (isAdmin() || hasBranchAccess(existing().companyId, existing().branchId));
+      allow list: if isVerifiedUser() && (
+        isAdmin() ||
+        hasBranchAccess(existing().companyId, existing().branchId)
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidCorrectionRequest(incoming())
+        && incoming().id == requestId
+        && incoming().status == 'PENDING'
+        && incoming().requestedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (hasBranchAccess(incoming().companyId, incoming().branchId) && hasPermission('REQUEST_DELETE_TRANSACTION')));
+      allow update: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidCorrectionRequest(incoming())
+        && incoming().id == existing().id
+        && incoming().companyId == existing().companyId
+        && incoming().branchId == existing().branchId
+        && incoming().transactionId == existing().transactionId
+        && incoming().requestedByUid == existing().requestedByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().status == 'PENDING'
+        && incoming().status in ['APPROVED', 'REJECTED']
+        && (isAdmin() || (hasBranchAccess(existing().companyId, existing().branchId) && hasPermission('APPROVE_CORRECTIONS')))
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedBy', 'reviewedAt', 'reviewNotes', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Audit Logs (Append-only)
+    match /auditLogs/{logId} {
+      allow get: if isVerifiedUser()
+        && isValidId(logId)
+        && (isAdmin() || (isStaffInCompany(existing().companyId) && hasPermission('VIEW_REPORTS')));
+      allow list: if isVerifiedUser() && (
+        isAdmin() ||
+        (isStaffInCompany(existing().companyId) && hasPermission('VIEW_REPORTS'))
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(logId)
+        && isValidAuditLog(incoming())
+        && incoming().id == logId
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}
